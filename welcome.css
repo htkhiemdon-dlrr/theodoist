@@ -1,0 +1,274 @@
+#welcome {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  overflow: hidden;
+  color: #fff;
+  background: radial-gradient(ellipse at 50% 45%, #104f99, #092652 76%);
+}
+
+#welcome[open] {
+  display: grid;
+  place-items: center;
+}
+
+#welcome::backdrop { background: transparent; }
+html:has(#welcome[open]) { overflow: hidden; }
+
+#welcome.welcome-ready::before {
+  content: "";
+  position: absolute;
+  inset: -18px;
+  background: linear-gradient(#09265260, #09265260),
+    url("assets/welcome-user.webp") center / cover no-repeat;
+  filter: blur(16px);
+  pointer-events: none;
+}
+
+.welcome-poster {
+  position: relative;
+  width: min(100%, calc(100vh * 16 / 9));
+  width: min(100%, calc(100dvh * 16 / 9));
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+}
+
+.welcome-poster img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  visibility: hidden;
+}
+.welcome-ready .welcome-poster img {
+  visibility: visible;
+  animation: welcome-glow 3.6s ease-in-out both;
+}
+
+.welcome-ready .welcome-poster::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(110deg, transparent 40%, #8ceaff38 49%, transparent 58%);
+  animation: welcome-sweep 2.8s ease-in-out both;
+}
+
+@media (orientation: landscape) {
+  #welcome.welcome-ready::before { display: none; }
+
+  .welcome-poster {
+    width: 100%;
+    height: 100%;
+    aspect-ratio: auto;
+  }
+
+  .welcome-poster img { object-fit: fill; }
+}
+
+.welcome-poster form {
+  position: absolute;
+  z-index: 1;
+  right: max(clamp(6px, 1vw, 16px), env(safe-area-inset-right));
+  bottom: max(clamp(6px, 1vw, 16px), env(safe-area-inset-bottom));
+  margin: 0;
+}
+
+.welcome-enter {
+  padding: clamp(4px, 0.8vw, 9px) clamp(10px, 1.8vw, 24px);
+  border: 1px solid #8ddcff;
+  border-radius: 999px;
+  color: white;
+  background: #124986;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.welcome-enter:hover { background: #2261a8; }
+.welcome-enter:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+
+@keyframes welcome-glow {
+  0%, 100% { filter: brightness(1); }
+  40% { filter: brightness(1.09) saturate(1.06); }
+}
+
+@keyframes welcome-sweep {
+  from { transform: translateX(-75%); }
+  to { transform: translateX(75%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .welcome-ready .welcome-poster img { animation: none; }
+  .welcome-ready .welcome-poster::after { display: none; }
+}
+@media print { #welcome { display: none !important; } }
+
+#back-welcome svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linejoin:round}
+
+.top-actions button#theme-toggle{width:40px;padding:0;justify-content:center;gap:0}
+#back-welcome{white-space:nowrap}
+@media(max-width:600px){#back-welcome{padding:5px 8px;font-size:12px}#back-welcome svg{display:none}}
+
+
+
+
+/* Anchor entry to the circular chart under the pointing finger. */
+#welcome .welcome-poster { width: min(100%, calc(100dvh * 16 / 9)); height: auto; aspect-ratio: 16 / 9; container-type: inline-size; }
+#welcome .welcome-poster img { object-fit: contain; }
+#welcome .welcome-poster form { left: 20.45%; top: 53.75%; right: auto; bottom: auto; transform: translate(-50%, -50%); width: 5.9%; aspect-ratio: 1; }
+#welcome .welcome-enter { width: 100%; height: 100%; padding: 0; display: grid; place-content: center; text-align: center; font-size: clamp(7px, 1.05cqw, 19px); line-height: 1.15; font-weight: 800; border: 1px solid #79eaff; border-radius: 50%; background: radial-gradient(circle, #095ba4f5, #06386cf5); box-shadow: 0 0 12px #00d8ff, inset 0 0 10px #00aaff70; transition: box-shadow .2s, background .2s; }
+#welcome .welcome-enter:hover { background: #0879c8; box-shadow: 0 0 24px #00d8ff; }
+#welcome .welcome-enter:focus:not(:focus-visible) { outline: none; }
+
+/* Independent motion; poster and entry remain registered to the same coordinates. */
+#welcome .welcome-poster { width: min(100%, calc(100dvh * 16 / 9)); height:auto; aspect-ratio:16/9; }
+#welcome .welcome-poster > img { animation:none; }
+#welcome.welcome-ready .welcome-poster::after { display:none; }
+.flight-layer { position:absolute; pointer-events:none; transform:translate(0,0); }
+#welcome .flight-layer img { width:100%;height:auto;animation:none; }
+#welcome[open].welcome-ready .flight-layer { animation: flight-drift 5s ease-in-out infinite; }
+@keyframes flight-drift { 0%,100% {transform:translate(-5%, 7%);} 50% {transform:translate(9%, -14%);} }
+.train-wind { position:absolute; left:35%; top:80%; width:54%; height:12%; pointer-events:none; overflow:hidden; transform:rotate(-7deg); }
+.train-wind i { position:absolute; left:0; width:32%; height:2px; background:linear-gradient(90deg,transparent,#b6f9ff,transparent); box-shadow:0 0 7px #37dfff; opacity:0; animation:train-rush 1.3s linear infinite; }
+.train-wind i:nth-child(1){top:25%;} .train-wind i:nth-child(2){top:49%;animation-delay:-.48s;width:40%;} .train-wind i:nth-child(3){top:76%;animation-delay:-.9s;}
+@keyframes train-rush {0%{transform:translateX(210%);opacity:0;} 20%{opacity:.85;} 85%{opacity:.65;} 100%{transform:translateX(-90%);opacity:0;}}
+#welcome:not([open]) .train-wind i {animation-play-state:paused;}
+@media(prefers-reduced-motion:reduce){#welcome[open].welcome-ready .flight-layer,.train-wind i{animation:none;}}
+
+/* Fill browser viewport, without entering browser fullscreen. All layers use the same normalized coordinates. */
+html:has(#welcome[open]) { overflow: hidden; scrollbar-gutter: auto; }
+#welcome { width: 100vw; height: 100dvh; }
+#welcome.welcome-ready::before { display: none; }
+#welcome .welcome-poster { width: 100%; height: 100%; aspect-ratio: auto; }
+#welcome .welcome-poster > img { width: 100%; height: 100%; object-fit: fill; }
+#welcome .flight-layer { height: 8.854167%; }
+#welcome .flight-layer img { width: 100%; height: 100%; object-fit: fill; }
+#welcome .welcome-poster form { width: min(5.9vw, 10.49dvh); aspect-ratio: 1; }
+#welcome[open].welcome-ready .flight-layer { animation: flight-climb 6s linear infinite; }
+@keyframes flight-climb {
+  0% { transform: translate(-24%, 38%); opacity: 0; }
+  12% { opacity: 1; }
+  78% { opacity: 1; }
+  100% { transform: translate(17%, -28%); opacity: 0; }
+}
+@media(prefers-reduced-motion:reduce){#welcome[open].welcome-ready .flight-layer{animation:none;}}
+
+#welcome .welcome-enter { white-space: nowrap; font-size: clamp(7px, 1.7dvh, 18px); }
+
+
+/* Final welcome tuning: clean moving plane + oval entry button */
+#welcome { width: 100vw; height: 100dvh; max-width: none; max-height: none; padding: 0; border: 0; border-radius: 0; background: #0f3265; overflow: hidden; }
+#welcome .welcome-poster { position: relative; width: 100%; height: 100%; aspect-ratio: auto; }
+#welcome .welcome-poster > img { display: block; width: 100%; height: 100%; object-fit: fill; }
+#welcome .flight-layer {
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
+  will-change: transform, opacity;
+  filter: none;
+  mix-blend-mode: normal;
+}
+#welcome .flight-layer img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: none;
+  box-shadow: none;
+}
+#welcome[open].welcome-ready .flight-layer { animation: flight-climb-clean 6s linear infinite; }
+@keyframes flight-climb-clean {
+  0%   { transform: translate(-18%, 26%); opacity: 0; }
+  10%  { opacity: 1; }
+  85%  { opacity: 1; }
+  100% { transform: translate(13%, -17%); opacity: 0; }
+}
+#welcome .welcome-poster form {
+  position: absolute;
+  left: 19.9%;
+  top: 53.15%;
+  right: auto;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  width: 10.6%;
+  height: 5.8%;
+  z-index: 3;
+}
+#welcome .welcome-enter {
+  width: 100%;
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 1.2em;
+  white-space: nowrap;
+  text-align: center;
+  font-size: clamp(10px, 1.05vw, 19px);
+  line-height: 1;
+  font-weight: 800;
+  letter-spacing: 0;
+  color: #ffffff;
+  border: 1px solid #7cecff;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(16,104,180,.96), rgba(6,55,109,.96));
+  box-shadow: 0 0 14px rgba(0,216,255,.65), inset 0 0 10px rgba(0,170,255,.28);
+}
+#welcome .welcome-enter:hover { background: linear-gradient(180deg, rgba(26,121,202,.98), rgba(8,69,133,.98)); box-shadow: 0 0 20px rgba(0,216,255,.85), inset 0 0 12px rgba(121,234,255,.35); }
+#welcome .welcome-enter:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
+/* keep hand visually touching left head of button without covering the label */
+#welcome .welcome-enter::before {
+  content: '';
+  position: absolute;
+  left: -8%;
+  top: -10%;
+  width: 20%;
+  height: 120%;
+  border-radius: 999px 0 0 999px;
+  background: transparent;
+}
+.train-wind { z-index: 2; }
+@media (max-width: 1100px) {
+  #welcome .welcome-poster form { width: 11.4%; height: 6.1%; left: 20.1%; top: 53.2%; }
+}
+@media (max-width: 760px) {
+  #welcome .welcome-poster form { width: 14.2%; height: 7.2%; left: 20.1%; top: 53.4%; }
+  #welcome .welcome-enter { font-size: clamp(9px, 1.8vw, 15px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #welcome[open].welcome-ready .flight-layer,
+  .train-wind i { animation: none !important; }
+}
+
+/* The transparent aircraft and its light trail share a single moving layer. */
+#welcome .flight-layer img { object-fit: fill; background: transparent; }
+#welcome[open].welcome-ready .flight-layer { animation: flight-reference 6s linear infinite; }
+@keyframes flight-reference {
+  0% { transform: translate(-8%, 11%); opacity: 0; }
+  12% { opacity: 1; }
+  86% { opacity: 1; }
+  100% { transform: translate(10%, -6%); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { #welcome[open].welcome-ready .flight-layer { animation: none; opacity: 1; } }
+
+/* V7: independent sweep, shorter aircraft trail, and the original hand above the entry button. */
+#welcome .welcome-poster { isolation:isolate; overflow:hidden; }
+#welcome .welcome-poster form { left:21.4%; top:54.1%; width:10.6%; height:5.8%; aspect-ratio:auto; z-index:5; }
+#welcome .welcome-enter::before { display:none; }
+#welcome .welcome-poster > img.welcome-hand-front { position:absolute; left:11.474609375%; top:51.736111111%; width:7.51953125%; height:9.027777778%; object-fit:fill; pointer-events:none; z-index:6; animation:none; filter:none; }
+#welcome .welcome-diagonal-sweep { position:absolute; inset:0; overflow:hidden; pointer-events:none; z-index:3; }
+#welcome .welcome-diagonal-sweep::before { content:''; position:absolute; left:-44%; top:-80%; width:24%; height:260%; transform:rotate(34deg); background:linear-gradient(90deg,transparent,rgba(145,221,255,.03) 22%,rgba(180,236,255,.15) 45%,rgba(240,252,255,.36) 50%,rgba(180,236,255,.15) 55%,rgba(145,221,255,.03) 78%,transparent); opacity:0; }
+#welcome[open].welcome-ready .welcome-diagonal-sweep::before { animation:welcome-cross-light 7s linear infinite; }
+@keyframes welcome-cross-light { 0%{transform:translate(-8vw,-5vh) rotate(34deg);opacity:0} 9%{opacity:.8} 48%{transform:translate(175vw,30vh) rotate(34deg);opacity:0} 100%{transform:translate(175vw,30vh) rotate(34deg);opacity:0} }
+@media(max-width:760px){#welcome .welcome-poster form{left:22%;top:54.1%;width:14%;height:6.5%;}}
+@media(prefers-reduced-motion:reduce){#welcome[open].welcome-ready .welcome-diagonal-sweep::before{animation:none;opacity:0;}}
+
+/* V18: cloth animation remains anchored to the existing flagpole. */
+#welcome .welcome-flag { position:absolute; left:86.523437500%; top:5.034722222%; width:3.710937500%; height:6.423611111%; z-index:2; pointer-events:none; display:block; }
+#welcome .welcome-flag img { display:block; width:100%; height:100%; object-fit:fill; animation:none; filter:none; }
