@@ -3,6 +3,7 @@
 window.DashboardDrive = (() => {
  const source = Object.freeze({kind: 'google-drive'});
  const baseUrl = 'https://www.googleapis.com/drive/v3/files/';
+ const initialReport = {id: '1RQVEoSfTRDaMcgvMN5TIFiklgtTYj9Q8', name: 'BaoCaoThu_TongHop_2026.xlsx'};
  const excelMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
  async function request(file, apiKey, params) {
@@ -21,7 +22,7 @@ window.DashboardDrive = (() => {
   throw Error('Google Drive API từ chối đọc báo cáo (HTTP ' + response.status + code + '). Kiểm tra API key và quyền tải file.');
  }
 
- function discoverReports(listUrl) {
+ async function discoverReports(listUrl) {
   let url;
   try { url = new URL(listUrl); } catch { throw Error('Chưa điền URL /exec của Apps Script trong drive-config.js.'); }
   if (url.origin !== 'https://script.google.com' || !/^\/macros\/s\/[\w-]+\/exec$/.test(url.pathname)) {
@@ -29,6 +30,20 @@ window.DashboardDrive = (() => {
   }
   url.search = '';
   url.hash = '';
+  let body;
+  try {
+   const response = await fetch(url, {cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(8000)});
+   if (!response.ok) throw Error('HTTP ' + response.status);
+   body = await response.json();
+  } catch {
+   return discoverReportsViaScript(url);
+  }
+  if (typeof body?.error === 'string') throw Error(body.error);
+  if (!Array.isArray(body?.files)) throw Error('Danh sách Google Drive trả về không hợp lệ.');
+  return body.files;
+ }
+
+ function discoverReportsViaScript(url) {
   const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
   const callback = 'dashboardDrive_' + nonce;
   url.searchParams.set('callback', callback);
@@ -41,13 +56,13 @@ window.DashboardDrive = (() => {
     if (error) reject(error);
     else resolve(reports);
    }
-   const timer = setTimeout(() => finish(Error('Apps Script không phản hồi. Kiểm tra URL /exec và quyền truy cập công khai.')), 18000);
+   const timer = setTimeout(() => finish(Error('Apps Script không phản hồi. Kiểm tra URL /exec và quyền truy cập công khai.')), 8000);
    window[callback] = body => {
     if (typeof body?.error === 'string') return finish(Error(body.error));
     if (!Array.isArray(body?.files)) return finish(Error('Danh sách Google Drive trả về không hợp lệ.'));
     finish(null, body.files);
    };
-   script.onerror = () => finish(Error('Không mở được API danh sách. Kiểm tra quyền Bất kỳ ai của Apps Script.'));
+   script.onerror = () => finish(Error('Không tải được danh sách Google Drive trên thiết bị này.'));
    script.src = url.href;
    document.head.append(script);
   });
@@ -79,17 +94,26 @@ window.DashboardDrive = (() => {
   };
  }
 
- async function listFiles() {
+ async function listFiles({allowFallback = false} = {}) {
   const {apiKey, folderListUrl} = window.DASHBOARD_PUBLIC_DRIVE || {};
   if (typeof apiKey !== 'string' || !apiKey.trim()) {
    throw Error('Chưa có Google Drive API key trong drive-config.js.');
   }
-  const files = await discoverReports(folderListUrl);
+  let files;
+  let warning = '';
+  try {
+   files = await discoverReports(folderListUrl);
+  } catch (error) {
+   if (!allowFallback) throw error;
+   files = [initialReport];
+   warning = 'Chưa tải được danh sách thư mục. Đang dùng báo cáo 2026 theo liên kết trực tiếp.';
+  }
   if (!files.length) throw Error('Chưa tìm thấy báo cáo Excel đã chia sẻ qua liên kết trong thư mục Drive.');
-  return Promise.all(files.map(async file => {
+  const reports = await Promise.all(files.map(async file => {
    try { return await describeFile(file, apiKey.trim()); }
    catch (error) { return {name: file?.name || 'Báo cáo', error: error.message}; }
   }));
+  return {reports, warning};
  }
  return {source, listFiles};
 })();

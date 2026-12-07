@@ -56,8 +56,11 @@ async function scanReports(source,interactive){
  setBusy(true);
  try{
   const files=[];
+  let sourceWarning='';
   if(isDriveSource(source)){
-   files.push(...await drive.listFiles());
+   const {reports,warning}=await drive.listFiles({allowFallback:!state.book});
+   files.push(...reports);
+   sourceWarning=warning;
   }else if(typeof source==='string'){
    const base=new URL(source,location.href);
    if(!/^https?:$/.test(base.protocol)||!base.pathname.endsWith('/'))throw Error('Nhập URL thư mục IIS kết thúc bằng /.');
@@ -104,14 +107,16 @@ async function scanReports(source,interactive){
   }
   if(!result.length)throw Error('Chưa có file báo cáo hợp lệ mang năm trong tên. '+skipped.join(', '));
   const changed=result.length!==previous.length||result.some(entry=>!previous.includes(entry));
-  if(changed||interactive||state.folder!==source){
+  if(changed||interactive||state.folder!==source||state.sourceWarning!==sourceWarning){
+   state.sourceWarning=sourceWarning;
    state.folder=source;state.entries=result;state.handle=null;state.url='';
    $('report-url').value=typeof source==='string'?source:'';
    state.book=folderPeriods(result).periods.get(result.map(entry=>entry.date.slice(0,7)).sort().at(-1)).entry.book;
    render();await persist();
   }
-  const message=skipped.length?'Bỏ qua file không hợp lệ: '+skipped.join(', '):'';
+  const message=[sourceWarning,skipped.length?'Bỏ qua file không hợp lệ: '+skipped.join(', '):''].filter(Boolean).join(' ');
   settingsMessage(message);
+  if(sourceWarning){$('updated-at').title=sourceWarning;$('updated-at').textContent='Đang dùng báo cáo 2026 qua liên kết dự phòng';}
   if(interactive)toast(message||'Đã liên kết '+result.length+' file báo cáo.');
  }catch(e){if(isDriveSource(source)){settingsMessage(e.message);$('updated-at').title=e.message;if(!state.book)renderEmpty(e.message);}else if(source===state.folder||!state.book)syncError(e.message);else settingsMessage(e.message);if(interactive)toast(e.message);}
  finally{setBusy(false);}
