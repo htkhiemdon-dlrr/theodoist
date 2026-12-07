@@ -7,6 +7,20 @@ const offlineReport=document.documentElement.dataset.offlineReport==='true';
 const defaultReportUrl=/^https?:$/.test(location.protocol)?document.documentElement.dataset.reportUrl||'':'';
 function toast(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').hidden=true,6000);}
 function settingsMessage(s){$('settings-message').textContent=s;}
+const drive=window.DashboardDrive;
+const isDriveSource=source=>source?.kind==='google-drive';
+$('drive-client').value=drive.savedClient();
+$('connect-drive').onclick=async()=>{
+ if(state.busy)return;
+ setBusy(true);
+ try{
+  await drive.authorize($('drive-client').value.trim());
+ }catch(e){
+  settingsMessage(e.message);
+  return;
+ }finally{setBusy(false);}
+ await scanReports(drive.source,true);
+};
 function openSettings(){$('settings-dialog').showModal();}
 $('settings').onclick=$('settings-side').onclick=openSettings;document.querySelectorAll('.open-settings').forEach(x=>x.onclick=openSettings);
 $('close-settings').onclick=$('done-settings').onclick=()=>$('settings-dialog').close();$('close-detail').onclick=()=>$('detail-dialog').close();
@@ -14,7 +28,7 @@ for(const dialog of document.querySelectorAll('dialog'))dialog.addEventListener(
 function openDB(){return new Promise((resolve,reject)=>{if(!window.indexedDB)return reject(Error('Không hỗ trợ lưu trình duyệt.'));const q=indexedDB.open('dong-nai-revenue-v31',1);q.onupgradeneeded=()=>q.result.createObjectStore('state');q.onsuccess=()=>{db=q.result;resolve();};q.onerror=()=>reject(q.error);});}
 function get(key){return new Promise((resolve,reject)=>{const q=db.transaction('state').objectStore('state').get(key);q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});}
 function put(key,value){return new Promise((resolve,reject)=>{const t=db.transaction('state','readwrite');t.objectStore('state').put(value,key);t.oncomplete=resolve;t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error);});}
-async function persist(){if(db)await put('sources',nativeOffline?{reportUnit:$('report-target-unit').value}:{book:state.book,reportUnit:$('report-target-unit').value,folder:state.folder,entries:state.entries,handle:state.handle,url:state.url});}
+async function persist(){if(db)await put('sources',nativeOffline?{reportUnit:$('report-target-unit').value}:{book:isDriveSource(state.folder)?null:state.book,reportUnit:$('report-target-unit').value,folder:state.folder,entries:isDriveSource(state.folder)?[]:state.entries,handle:state.handle,url:state.url});}
 async function fileBook(file){const w=XLSX.read(await file.arrayBuffer(),{type:'array'});return {historySchema:3,name:file.name,readAt:new Date().toISOString(),date1904:!!w.Workbook?.WBProps?.date1904,sheets:w.SheetNames.filter(name=>['so thu theo don vi','chi tieu nam','thu noi dia','lich su chot thang','lich su tong so thu','thue thanh pho dong nai','thue co so 1'].includes(M.norm(name))||M.categorySheet(name)||M.cumulativeSheetYear(name)||!w.SheetNames.some(sheet=>M.norm(sheet)==='so thu theo don vi')).map(name=>({name,rows:XLSX.utils.sheet_to_json(w.Sheets[name],{header:1,raw:true,defval:null,blankrows:false})}))};}
 function reportYear(name){
  if(name.startsWith('~$')||!/\.xlsx$/i.test(name))return null;
@@ -52,7 +66,9 @@ async function scanReports(source,interactive){
  setBusy(true);
  try{
   const files=[];
-  if(typeof source==='string'){
+  if(isDriveSource(source)){
+   files.push(...await drive.listFiles(source.folderId));
+  }else if(typeof source==='string'){
    const base=new URL(source,location.href);
    if(!/^https?:$/.test(base.protocol)||!base.pathname.endsWith('/'))throw Error('Nhập URL thư mục IIS kết thúc bằng /.');
    const response=await fetch(base,{cache:'no-store'});
@@ -80,8 +96,9 @@ async function scanReports(source,interactive){
   const previous=source===state.folder?state.entries||[]:[];
   const result=[],skipped=[];
   for(const item of files){
+   const old=previous.find(entry=>entry.book.name===item.name&&entry.revision===item.revision);
+   if(isDriveSource(source)&&old?.book.historySchema===3&&old.revision===item.revision&&old.modified===item.modified&&old.size===item.size){result.push(old);continue;}
    const file=await item.getFile(),year=reportYear(file.name);
-   const old=previous.find(entry=>entry.book.name===file.name);
    if(typeof source!=='string'&&!interactive&&old?.book.historySchema===3&&old.modified===file.lastModified&&old.size===file.size){result.push(old);continue;}
    try{
     const book=await fileBook(file);
@@ -89,7 +106,7 @@ async function scanReports(source,interactive){
     validateReport(book);
     const report=M.readReport(book);
     if(year&&report.date.year!==year)throw Error('Năm trong tên file khác năm báo cáo');
-    result.push({year:year??report.date.year,date:revenueDate(report),book,modified:file.lastModified,size:file.size});
+    result.push({year:year??report.date.year,date:revenueDate(report),book,modified:file.lastModified,size:file.size,revision:item.revision});
    }catch(e){
     skipped.push(file.name+' ('+e.message+')');
    }
@@ -105,7 +122,7 @@ async function scanReports(source,interactive){
   const message=skipped.length?'Bỏ qua file không hợp lệ: '+skipped.join(', '):'';
   settingsMessage(message);
   if(interactive)toast(message||'Đã liên kết '+result.length+' file báo cáo.');
- }catch(e){if(source===state.folder||!state.book)syncError(e.message);else settingsMessage(e.message);if(interactive)toast(e.message);}
+ }catch(e){if(isDriveSource(source)){settingsMessage(e.message);$('updated-at').title=e.message;if(!state.book)renderEmpty(e.message);}else if(source===state.folder||!state.book)syncError(e.message);else settingsMessage(e.message);if(interactive)toast(e.message);}
  finally{setBusy(false);}
 }
 $('link-folder').onclick=async()=>{
@@ -113,7 +130,7 @@ $('link-folder').onclick=async()=>{
  if(!window.showDirectoryPicker){settingsMessage('Để chọn thư mục trên máy, mở bằng Chrome qua HTTPS hoặc bản Offline. Với IIS, nhập URL thư mục kết thúc bằng /.');return;}
  try{await scanReports(await window.showDirectoryPicker({mode:'read'}),true);}catch(e){if(e.name!=='AbortError')settingsMessage(e.message);}
 };
-function setBusy(value){state.busy=value;['link-folder','pick-report','link-report','refresh','connect-url','save-folder-path'].forEach(id=>$(id).disabled=value);}
+function setBusy(value){state.busy=value;['link-folder','pick-report','link-report','refresh','connect-url','save-folder-path','connect-drive','drive-client'].forEach(id=>$(id).disabled=value);}
 async function importFile(file,handle=null){if(state.busy)return;setBusy(true);try{const book=await fileBook(file);validateReport(book);state.folder=null;state.entries=[];state.book=book;state.handle=handle;state.fileStamp=handle?file.lastModified+':'+file.size:null;state.url='';$('report-url').value='';render();await persist();toast('Đã đọc '+file.name);settingsMessage('');}catch(e){settingsMessage(e.message);toast(e.message);}finally{setBusy(false);}}
 $('pick-report').onclick=()=>{if(nativeOffline)return chooseNative('file');$('file-input').value='';$('file-input').click();};
 $('file-input').onchange=e=>{const file=e.target.files[0];if(file)importFile(file);};
@@ -241,6 +258,13 @@ async function refresh(interactive=false){
   if(state.url)return connectUrl(state.url,interactive);
   return;
  }
+ if(isDriveSource(state.folder)&&!drive.connected()){
+  const message='Bấm Kết nối Google Drive để cấp quyền đọc báo cáo.';
+  settingsMessage(message);
+  if(!state.book)renderEmpty(message);
+  if(interactive)openSettings();
+  return;
+ }
  if(state.folder)return scanReports(state.folder,interactive);
  if(state.url)return connectUrl(state.url,interactive);
  const handle=state.handle;
@@ -276,6 +300,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 $('clear-saved').onclick=async()=>{
  if(state.busy)return;
  if(nativeOffline){state.book=null;state.entries=[];state.fileStamp=null;await refresh(true);return;}
+ drive.clearToken();
  state.folder=null;state.entries=[];state.book=null;
  state.targets=null;
  state.handle=null;
@@ -949,7 +974,7 @@ function showUnit(id){const r=dashboardRows().find(r=>r.id===id);$('detail-title
   await openDB();
   const saved=await get('sources');
   if(saved){
-   state.folder=saved.folder||null;state.entries=[];state.handle=saved.handle||null;
+   state.folder=isDriveSource(saved.folder)?drive.source:saved.folder||null;state.entries=[];state.handle=saved.handle||null;
    state.url=saved.url||'';
    // A manually imported workbook is already an Excel source, not the bundled sample.
    if(!state.folder&&!state.handle&&!state.url&&saved.book?.readAt)state.book=saved.book;
