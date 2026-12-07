@@ -9,24 +9,8 @@ function toast(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(
 function settingsMessage(s){$('settings-message').textContent=s;}
 const drive=window.DashboardDrive;
 const isDriveSource=source=>source?.kind==='google-drive';
-$('drive-client').value=drive.savedClient();
-async function connectDrive(reuseGrant = false){
- if(state.busy)return;
- const clientId=reuseGrant?drive.savedClient():$('drive-client').value.trim();
- setBusy(true);
- try{
-  await drive.authorize(clientId,{reuseGrant});
- }catch(e){
-  settingsMessage(e.message);
-  if(reuseGrant)toast(e.message+' Bạn có thể thử lại trong Cài đặt dữ liệu.');
-  return;
- }finally{setBusy(false);}
- await scanReports(drive.source,true);
-}
-$('connect-drive').onclick=()=>connectDrive();
-$('welcome').querySelector('form').addEventListener('submit',()=>{
- if(isDriveSource(state.folder)&&drive.savedClient()&&!drive.connected())connectDrive(true);
-});
+$('welcome').querySelector('.welcome-enter').disabled=false;
+$('connect-drive').onclick=()=>scanReports(drive.source,true);
 function openSettings(){$('settings-dialog').showModal();}
 $('settings').onclick=$('settings-side').onclick=openSettings;document.querySelectorAll('.open-settings').forEach(x=>x.onclick=openSettings);
 $('close-settings').onclick=$('done-settings').onclick=()=>$('settings-dialog').close();$('close-detail').onclick=()=>$('detail-dialog').close();
@@ -73,7 +57,7 @@ async function scanReports(source,interactive){
  try{
   const files=[];
   if(isDriveSource(source)){
-   files.push(...await drive.listFiles(source.folderId));
+   files.push(...await drive.listFiles());
   }else if(typeof source==='string'){
    const base=new URL(source,location.href);
    if(!/^https?:$/.test(base.protocol)||!base.pathname.endsWith('/'))throw Error('Nhập URL thư mục IIS kết thúc bằng /.');
@@ -102,11 +86,12 @@ async function scanReports(source,interactive){
   const previous=source===state.folder?state.entries||[]:[];
   const result=[],skipped=[];
   for(const item of files){
+   if(item.error){skipped.push(item.name+' ('+item.error+')');continue;}
    const old=previous.find(entry=>entry.book.name===item.name&&entry.revision===item.revision);
    if(isDriveSource(source)&&old?.book.historySchema===3&&old.revision===item.revision&&old.modified===item.modified&&old.size===item.size){result.push(old);continue;}
-   const file=await item.getFile(),year=reportYear(file.name);
-   if(typeof source!=='string'&&!interactive&&old?.book.historySchema===3&&old.modified===file.lastModified&&old.size===file.size){result.push(old);continue;}
    try{
+    const file=await item.getFile(),year=reportYear(file.name);
+    if(typeof source!=='string'&&!interactive&&old?.book.historySchema===3&&old.modified===file.lastModified&&old.size===file.size){result.push(old);continue;}
     const book=await fileBook(file);
     if(!book.sheets.some(sheet=>M.norm(sheet.name)==='so thu theo don vi')){skipped.push(file.name);continue;}
     validateReport(book);
@@ -114,7 +99,7 @@ async function scanReports(source,interactive){
     if(year&&report.date.year!==year)throw Error('Năm trong tên file khác năm báo cáo');
     result.push({year:year??report.date.year,date:revenueDate(report),book,modified:file.lastModified,size:file.size,revision:item.revision});
    }catch(e){
-    skipped.push(file.name+' ('+e.message+')');
+    skipped.push(item.name+' ('+e.message+')');
    }
   }
   if(!result.length)throw Error('Chưa có file báo cáo hợp lệ mang năm trong tên. '+skipped.join(', '));
@@ -136,7 +121,7 @@ $('link-folder').onclick=async()=>{
  if(!window.showDirectoryPicker){settingsMessage('Để chọn thư mục trên máy, mở bằng Chrome qua HTTPS hoặc bản Offline. Với IIS, nhập URL thư mục kết thúc bằng /.');return;}
  try{await scanReports(await window.showDirectoryPicker({mode:'read'}),true);}catch(e){if(e.name!=='AbortError')settingsMessage(e.message);}
 };
-function setBusy(value){state.busy=value;['link-folder','pick-report','link-report','refresh','connect-url','save-folder-path','connect-drive','drive-client'].forEach(id=>$(id).disabled=value);}
+function setBusy(value){state.busy=value;['link-folder','pick-report','link-report','refresh','connect-url','save-folder-path','connect-drive'].forEach(id=>$(id).disabled=value);}
 async function importFile(file,handle=null){if(state.busy)return;setBusy(true);try{const book=await fileBook(file);validateReport(book);state.folder=null;state.entries=[];state.book=book;state.handle=handle;state.fileStamp=handle?file.lastModified+':'+file.size:null;state.url='';$('report-url').value='';render();await persist();toast('Đã đọc '+file.name);settingsMessage('');}catch(e){settingsMessage(e.message);toast(e.message);}finally{setBusy(false);}}
 $('pick-report').onclick=()=>{if(nativeOffline)return chooseNative('file');$('file-input').value='';$('file-input').click();};
 $('file-input').onchange=e=>{const file=e.target.files[0];if(file)importFile(file);};
@@ -264,14 +249,6 @@ async function refresh(interactive=false){
   if(state.url)return connectUrl(state.url,interactive);
   return;
  }
- if(isDriveSource(state.folder)&&!drive.connected()){
-  if(interactive&&drive.savedClient())return connectDrive(true);
-  const message='Bấm Vào ngay hoặc Cập nhật để kết nối lại Google Drive.';
-  settingsMessage(message);
-  if(!state.book)renderEmpty(message);
-  if(interactive)openSettings();
-  return;
- }
  if(state.folder)return scanReports(state.folder,interactive);
  if(state.url)return connectUrl(state.url,interactive);
  const handle=state.handle;
@@ -307,7 +284,6 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 $('clear-saved').onclick=async()=>{
  if(state.busy)return;
  if(nativeOffline){state.book=null;state.entries=[];state.fileStamp=null;await refresh(true);return;}
- drive.clearToken();
  state.folder=null;state.entries=[];state.book=null;
  state.targets=null;
  state.handle=null;
@@ -977,28 +953,12 @@ function renderShare(){
 }
 function showUnit(id){const r=dashboardRows().find(r=>r.id===id);$('detail-title').textContent=r.name;const items=state.report.details[id];$('detail-body').innerHTML=`<div class="detail-grid">${id===0?'':`<div class="detail-stat"><span>% Dự toán năm</span><b>${M.finite(r.dtplRate)?fmt(r.dtplRate)+'%':'—'}</b></div>`}<div class="detail-stat"><span>Số thu trong kỳ · tỷ đồng</span><b>${fmt(bn(r.period))}</b></div></div><div class="detail-formula"><b>Nguồn:</b> ${esc(r.source)}<br><b>Công thức:</b> ${esc(r.formula)}</div>${items?`<h3>Chi tiết theo tiểu mục · số thu trong kỳ</h3><div class="detail-items"><table class="mini-table"><thead><tr><th>Tiểu mục</th><th>Tỷ đồng</th></tr></thead><tbody>${[...items].sort((a,b)=>b.amount-a.amount).map(i=>`<tr><td>${esc(i.item)}</td><td>${fmt(bn(i.amount))}</td></tr>`).join('')}</tbody></table></div>`:'<p>File hiện có tổng số thu Kho bạc của đơn vị này; chưa có chi tiết tiểu mục.</p>'}`;$('detail-dialog').showModal();}
 (async()=>{
+ state.folder=drive.source;
+ renderEmpty('Đang tải báo cáo Excel từ Google Drive…');
  try{
   await openDB();
   const saved=await get('sources');
-  if(saved){
-   state.folder=isDriveSource(saved.folder)?drive.source:saved.folder||null;state.entries=[];state.handle=saved.handle||null;
-   state.url=saved.url||'';
-   // A manually imported workbook is already an Excel source, not the bundled sample.
-   if(!state.folder&&!state.handle&&!state.url&&saved.book?.readAt)state.book=saved.book;
-   $('report-target-unit').value=saved.reportUnit||'auto';
-  }
+  if(saved)$('report-target-unit').value=saved.reportUnit||'auto';
  }catch(e){console.warn('Lưu trình duyệt chưa sẵn sàng.');}
- const nativeMode=new URLSearchParams(location.search).get('source');
- if(offlineReport&&location.hostname==='127.0.0.1'){
-  try{await readNativeSource();setNativeMode();}
-  catch(e){if(nativeMode==='auto'){setNativeMode();}}
- }
- if(nativeOffline){state.book=null;state.folder=null;state.entries=[];state.handle=null;state.url='';renderEmpty('Đang khôi phục nguồn Excel đã lưu trong Windows…');await refresh();return;}
- // IIS and standalone browser modes retain their own saved source.
- if(offlineReport&&nativeMode==='folder'){state.book=null;state.entries=[];state.folder='/reports/';state.url='';state.handle=null;}
- if(offlineReport&&nativeMode==='file'&&!state.folder&&!state.handle&&!state.url&&!state.book){state.url=defaultReportUrl;}
- if(!state.url&&!state.handle&&!state.folder&&!state.book){state.url=defaultReportUrl;}
- $('report-url').value=state.url;
- try{render();}catch(e){state.book=null;state.entries=[];renderEmpty('Nguồn đã lưu không còn phù hợp. '+e.message);}
- if(state.folder||state.handle||state.url)refresh();
+ await refresh();
 })();

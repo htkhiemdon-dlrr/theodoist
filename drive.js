@@ -1,108 +1,95 @@
 'use strict';
 
 window.DashboardDrive = (() => {
- const folderId = '1eClj1ayE9rj8N3cQPxJIik6OXEvhZNky';
- const clientKey = 'dong-nai-dashboard-drive-client';
- const scope = 'https://www.googleapis.com/auth/drive.readonly';
- const api = 'https://www.googleapis.com/drive/v3/';
- let accessToken = '';
- let expiresAt = 0;
+ const source = Object.freeze({kind: 'google-drive'});
+ const baseUrl = 'https://www.googleapis.com/drive/v3/files/';
+ const excelMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
- function clearToken() {
-  accessToken = '';
-  expiresAt = 0;
- }
- function connected() {
-  return Boolean(accessToken) && Date.now() < expiresAt;
- }
- function authorize(clientId, {reuseGrant = false} = {}) {
-  if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(clientId)) {
-   return Promise.reject(Error('Nhập OAuth Client ID của ứng dụng web Google.'));
+ async function request(file, apiKey, params) {
+  const url = new URL(encodeURIComponent(file.id), baseUrl);
+  url.search = new URLSearchParams({key: apiKey, ...params});
+  const headers = file.resourceKey ? {'X-Goog-Drive-Resource-Keys': file.id + '/' + file.resourceKey} : {};
+  const response = await fetch(url, {headers, cache: 'no-store', signal: AbortSignal.timeout(20000)});
+  if (response.ok) return response;
+  const body = await response.json().catch(() => null);
+  const reason = body?.error?.details?.find(item => typeof item?.reason === 'string')?.reason ||
+   body?.error?.errors?.[0]?.reason;
+  const code = /^[\w]{1,80}$/.test(reason || '') ? ', ' + reason : '';
+  if (response.status === 404) {
+   throw Error('Không tìm thấy file Excel. Kiểm tra ID, quyền chia sẻ và resource key nếu liên kết có tham số resourcekey.');
   }
-  if (!window.google?.accounts?.oauth2) {
-   return Promise.reject(Error('Chưa tải được trang đăng nhập Google. Hãy tải lại dashboard và thử lại.'));
+  throw Error('Google Drive API từ chối đọc báo cáo (HTTP ' + response.status + code + '). Kiểm tra API key và quyền tải file.');
+ }
+
+ function discoverReports(listUrl) {
+  let url;
+  try { url = new URL(listUrl); } catch { throw Error('Chưa điền URL /exec của Apps Script trong drive-config.js.'); }
+  if (url.origin !== 'https://script.google.com' || !/^\/macros\/s\/[\w-]+\/exec$/.test(url.pathname)) {
+   throw Error('URL danh sách cần là URL /exec của Google Apps Script.');
   }
+  url.search = '';
+  url.hash = '';
+  const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
+  const callback = 'dashboardDrive_' + nonce;
+  url.searchParams.set('callback', callback);
   return new Promise((resolve, reject) => {
-   const client = google.accounts.oauth2.initTokenClient({
-    client_id: clientId,
-    scope,
-    include_granted_scopes: false,
-    callback: response => {
-     if (!response.access_token || !google.accounts.oauth2.hasGrantedAllScopes(response, scope)) {
-      reject(Error('Google chưa cấp quyền đọc Drive. Hãy kiểm tra tài khoản và quyền của ứng dụng.'));
-      return;
-     }
-     accessToken = response.access_token;
-     expiresAt = Date.now() + Math.max(0, Number(response.expires_in) - 30) * 1000;
-     try { localStorage.setItem(clientKey, clientId); } catch {}
-     resolve();
-    },
-    error_callback: () => reject(Error('Không mở được hoặc đã đóng cửa sổ đăng nhập Google.'))
-   });
-   client.requestAccessToken({prompt: reuseGrant ? '' : 'select_account'});
-  });
- }
- function savedClient() {
-  try { return localStorage.getItem(clientKey) || ''; } catch { return ''; }
- }
- async function request(path, params = {}) {
-  if (!connected()) throw Error('Bấm Kết nối Google Drive để cấp lại quyền đọc.');
-  const url = new URL(path, api);
-  url.search = new URLSearchParams(params);
-  const response = await fetch(url, {
-   headers: {Authorization: 'Bearer ' + accessToken},
-   cache: 'no-store',
-   signal: AbortSignal.timeout(25000)
-  });
-  if (response.status === 401) {
-   clearToken();
-   throw Error('Quyền đọc Drive đã hết hạn. Hãy kết nối Google Drive lại.');
-  }
-  if (!response.ok) {
-   const error = (await response.json().catch(() => null))?.error;
-   const reasons = [
-    ...(error?.details || []).map(detail => detail.reason),
-    ...(error?.errors || []).map(detail => detail.reason)
-   ].filter(reason => typeof reason === 'string' && /^[a-z0-9_]{1,80}$/i.test(reason));
-   const action = params.alt === 'media' ? 'Tải Excel' : path === 'files' ? 'Liệt kê tệp' : 'Mở thư mục';
-   const reason = reasons[0] || 'không có mã chi tiết';
-   const guidance = response.status === 404
-    ? 'Kiểm tra liên kết và quyền của tài khoản Google.'
-    : 'Kiểm tra dự án OAuth đã bật Google Drive API và tài khoản có quyền tải Excel.';
-   throw Error(action + ' thất bại (HTTP ' + response.status + ', ' + reason + '). ' + guidance);
-  }
-  return response;
- }
- async function listFiles(id) {
-  await request('files/' + encodeURIComponent(id), {fields: 'id', supportsAllDrives: 'true'});
-  const files = [];
-  let pageToken;
-  do {
-   const params = {
-    q: "'" + id + "' in parents and trashed = false and mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'",
-    fields: 'nextPageToken,files(id,name,modifiedTime,size,version)',
-    supportsAllDrives: 'true',
-    includeItemsFromAllDrives: 'true',
-    pageSize: '100'
-   };
-   if (pageToken) params.pageToken = pageToken;
-   const page = await (await request('files', params)).json();
-   for (const item of page.files || []) {
-    if (!/^BaoCaoThu[-_]TongHop(?:[ _(-].*)?\.xlsx$/i.test(item.name)) continue;
-    files.push({
-     name: item.name,
-     modified: Date.parse(item.modifiedTime) || 0,
-     size: Number(item.size),
-     revision: item.id + ':' + item.version,
-     getFile: async () => {
-      const response = await request('files/' + encodeURIComponent(item.id), {alt: 'media', supportsAllDrives: 'true'});
-      return new File([await response.blob()], item.name, {lastModified: Date.parse(item.modifiedTime) || 0});
-     }
-    });
+   const script = document.createElement('script');
+   function finish(error, reports) {
+    clearTimeout(timer);
+    script.remove();
+    delete window[callback];
+    if (error) reject(error);
+    else resolve(reports);
    }
-   pageToken = page.nextPageToken;
-  } while (pageToken);
-  return files;
+   const timer = setTimeout(() => finish(Error('Apps Script không phản hồi. Kiểm tra URL /exec và quyền truy cập công khai.')), 18000);
+   window[callback] = body => {
+    if (typeof body?.error === 'string') return finish(Error(body.error));
+    if (!Array.isArray(body?.files)) return finish(Error('Danh sách Google Drive trả về không hợp lệ.'));
+    finish(null, body.files);
+   };
+   script.onerror = () => finish(Error('Không mở được API danh sách. Kiểm tra quyền Bất kỳ ai của Apps Script.'));
+   script.src = url.href;
+   document.head.append(script);
+  });
  }
- return {source: Object.freeze({kind: 'google-drive', folderId}), authorize, connected, clearToken, listFiles, savedClient};
+
+ async function describeFile(file, apiKey) {
+  if (!/^[\w-]+$/.test(file?.id || '') || (file.resourceKey && !/^[\w-]+$/.test(file.resourceKey))) {
+   throw Error('ID hoặc resource key của file báo cáo không hợp lệ.');
+  }
+  const meta = await (await request(file, apiKey, {
+   fields: 'id,name,mimeType,modifiedTime,size,version,trashed,capabilities(canDownload)'
+  })).json();
+  if (meta.mimeType !== excelMime || !/\.xlsx$/i.test(meta.name || '') || meta.trashed) {
+   throw Error('Nguồn đã cấu hình phải là file Excel .xlsx còn tồn tại trên Drive.');
+  }
+  if (meta.capabilities?.canDownload === false) {
+   throw Error('File Excel đang bị giới hạn tải xuống.');
+  }
+  const modified = Date.parse(meta.modifiedTime) || 0;
+  return {
+   name: meta.name,
+   revision: meta.id + ':' + meta.version,
+   modified,
+   size: Number(meta.size),
+   getFile: async () => {
+    const response = await request(file, apiKey, {alt: 'media'});
+    return new File([await response.blob()], meta.name, {lastModified: modified});
+   }
+  };
+ }
+
+ async function listFiles() {
+  const {apiKey, folderListUrl} = window.DASHBOARD_PUBLIC_DRIVE || {};
+  if (typeof apiKey !== 'string' || !apiKey.trim()) {
+   throw Error('Chưa có Google Drive API key trong drive-config.js.');
+  }
+  const files = await discoverReports(folderListUrl);
+  if (!files.length) throw Error('Chưa tìm thấy báo cáo Excel đã chia sẻ qua liên kết trong thư mục Drive.');
+  return Promise.all(files.map(async file => {
+   try { return await describeFile(file, apiKey.trim()); }
+   catch (error) { return {name: file?.name || 'Báo cáo', error: error.message}; }
+  }));
+ }
+ return {source, listFiles};
 })();
