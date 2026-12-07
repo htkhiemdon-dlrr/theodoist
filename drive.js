@@ -15,7 +15,7 @@ window.DashboardDrive = (() => {
  function connected() {
   return Boolean(accessToken) && Date.now() < expiresAt;
  }
- function authorize(clientId) {
+ function authorize(clientId, {reuseGrant = false} = {}) {
   if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(clientId)) {
    return Promise.reject(Error('Nhập OAuth Client ID của ứng dụng web Google.'));
   }
@@ -39,7 +39,7 @@ window.DashboardDrive = (() => {
     },
     error_callback: () => reject(Error('Không mở được hoặc đã đóng cửa sổ đăng nhập Google.'))
    });
-   client.requestAccessToken({prompt: 'select_account'});
+   client.requestAccessToken({prompt: reuseGrant ? '' : 'select_account'});
   });
  }
  function savedClient() {
@@ -58,10 +58,19 @@ window.DashboardDrive = (() => {
    clearToken();
    throw Error('Quyền đọc Drive đã hết hạn. Hãy kết nối Google Drive lại.');
   }
-  if (response.status === 403 || response.status === 404) {
-   throw Error('Không đọc được thư mục hoặc báo cáo trên Drive. Kiểm tra quyền tài khoản và Google Drive API (HTTP ' + response.status + ').');
+  if (!response.ok) {
+   const error = (await response.json().catch(() => null))?.error;
+   const reasons = [
+    ...(error?.details || []).map(detail => detail.reason),
+    ...(error?.errors || []).map(detail => detail.reason)
+   ].filter(reason => typeof reason === 'string' && /^[a-z0-9_]{1,80}$/i.test(reason));
+   const action = params.alt === 'media' ? 'Tải Excel' : path === 'files' ? 'Liệt kê tệp' : 'Mở thư mục';
+   const reason = reasons[0] || 'không có mã chi tiết';
+   const guidance = response.status === 404
+    ? 'Kiểm tra liên kết và quyền của tài khoản Google.'
+    : 'Kiểm tra dự án OAuth đã bật Google Drive API và tài khoản có quyền tải Excel.';
+   throw Error(action + ' thất bại (HTTP ' + response.status + ', ' + reason + '). ' + guidance);
   }
-  if (!response.ok) throw Error('Google Drive không trả được báo cáo (HTTP ' + response.status + ').');
   return response;
  }
  async function listFiles(id) {

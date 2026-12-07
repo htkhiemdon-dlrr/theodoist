@@ -10,17 +10,23 @@ function settingsMessage(s){$('settings-message').textContent=s;}
 const drive=window.DashboardDrive;
 const isDriveSource=source=>source?.kind==='google-drive';
 $('drive-client').value=drive.savedClient();
-$('connect-drive').onclick=async()=>{
+async function connectDrive(reuseGrant = false){
  if(state.busy)return;
+ const clientId=reuseGrant?drive.savedClient():$('drive-client').value.trim();
  setBusy(true);
  try{
-  await drive.authorize($('drive-client').value.trim());
+  await drive.authorize(clientId,{reuseGrant});
  }catch(e){
   settingsMessage(e.message);
+  if(reuseGrant)toast(e.message+' Bạn có thể thử lại trong Cài đặt dữ liệu.');
   return;
  }finally{setBusy(false);}
  await scanReports(drive.source,true);
-};
+}
+$('connect-drive').onclick=()=>connectDrive();
+$('welcome').querySelector('form').addEventListener('submit',()=>{
+ if(isDriveSource(state.folder)&&drive.savedClient()&&!drive.connected())connectDrive(true);
+});
 function openSettings(){$('settings-dialog').showModal();}
 $('settings').onclick=$('settings-side').onclick=openSettings;document.querySelectorAll('.open-settings').forEach(x=>x.onclick=openSettings);
 $('close-settings').onclick=$('done-settings').onclick=()=>$('settings-dialog').close();$('close-detail').onclick=()=>$('detail-dialog').close();
@@ -259,7 +265,8 @@ async function refresh(interactive=false){
   return;
  }
  if(isDriveSource(state.folder)&&!drive.connected()){
-  const message='Bấm Kết nối Google Drive để cấp quyền đọc báo cáo.';
+  if(interactive&&drive.savedClient())return connectDrive(true);
+  const message='Bấm Vào ngay hoặc Cập nhật để kết nối lại Google Drive.';
   settingsMessage(message);
   if(!state.book)renderEmpty(message);
   if(interactive)openSettings();
