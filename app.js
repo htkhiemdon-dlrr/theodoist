@@ -753,11 +753,18 @@ function renderChartsTable(){
     }
    }}},
    scales:{
-    x:{grid:{display:false},border:{display:false},ticks:{font:{size:12,weight:600},color:context=>{
+    x:{grid:{display:false},border:{display:false},ticks:{
+     autoSkip:false,maxRotation:0,
+     font:context=>({size:context.chart.width<640?10:12,weight:600}),
+     callback:function(value){
+      const label=this.getLabelForValue(value);
+      return this.chart.width<640?label.split(' '):label;
+     },
+     color:context=>{
       if(cumulative)return themeColor('#53718a','#b4c9dd');
       const row=rows[context.tick?.value??context.index];
       return row?.status==='below'?themeColor('#bc304a','#ff9fb0'):row?.status==='met'?themeColor('#087363','#85dfcc'):themeColor('#53718a','#b4c9dd');
-     },maxRotation:30,minRotation:0}},
+     }}},
     y1:{position:'right',...yRange,border:{display:false,dash:[3,4]},grid:{drawOnChartArea:cumulative,color:themeColor('#edf3f8','#34485e')},
      ticks:{includeBounds:false,maxTicksLimit:7,callback:v=>I.format(v)+(cumulative?'':'%')}}
    }
