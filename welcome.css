@@ -272,3 +272,32 @@ html:has(#welcome[open]) { overflow: hidden; scrollbar-gutter: auto; }
 /* V18: cloth animation remains anchored to the existing flagpole. */
 #welcome .welcome-flag { position:absolute; left:86.523437500%; top:5.034722222%; width:3.710937500%; height:6.423611111%; z-index:2; pointer-events:none; display:block; }
 #welcome .welcome-flag img { display:block; width:100%; height:100%; object-fit:fill; animation:none; filter:none; }
+
+/* Keep the entire poster in proportion on narrow portrait screens. */
+@media (orientation: portrait) {
+  #welcome[open] {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+      calc(80px + env(safe-area-inset-bottom)) env(safe-area-inset-left);
+    background: radial-gradient(ellipse at center, #125599, #092652 78%);
+  }
+
+  #welcome .welcome-poster {
+    width: min(100%, calc((100dvh - 80px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9));
+    height: auto;
+    aspect-ratio: 16 / 9;
+    overflow: visible;
+  }
+
+  #welcome .welcome-poster > img { object-fit: contain; }
+  #welcome .welcome-poster > img.welcome-hand-front { display: none; }
+
+  #welcome .welcome-poster form {
+    left: 50%;
+    top: calc(100% + 16px);
+    width: min(160px, 90%);
+    height: 48px;
+    transform: translateX(-50%);
+  }
+
+  #welcome .welcome-enter { font-size: 16px; }
+}
