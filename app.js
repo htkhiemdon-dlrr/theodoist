@@ -19,7 +19,7 @@ function openDB(){return new Promise((resolve,reject)=>{if(!window.indexedDB)ret
 function get(key){return new Promise((resolve,reject)=>{const q=db.transaction('state').objectStore('state').get(key);q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});}
 function put(key,value){return new Promise((resolve,reject)=>{const t=db.transaction('state','readwrite');t.objectStore('state').put(value,key);t.oncomplete=resolve;t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error);});}
 async function persist(){if(db)await put('sources',nativeOffline?{reportUnit:$('report-target-unit').value}:{book:isDriveSource(state.folder)?null:state.book,reportUnit:$('report-target-unit').value,folder:state.folder,entries:isDriveSource(state.folder)?[]:state.entries,handle:state.handle,url:state.url});}
-async function fileBook(file){const w=XLSX.read(await file.arrayBuffer(),{type:'array'});return {historySchema:3,name:file.name,readAt:new Date().toISOString(),date1904:!!w.Workbook?.WBProps?.date1904,sheets:w.SheetNames.filter(name=>['so thu theo don vi','chi tieu nam','thu noi dia','lich su chot thang','lich su tong so thu','thue thanh pho dong nai','thue co so 1'].includes(M.norm(name))||M.categorySheet(name)||M.cumulativeSheetYear(name)||!w.SheetNames.some(sheet=>M.norm(sheet)==='so thu theo don vi')).map(name=>({name,rows:XLSX.utils.sheet_to_json(w.Sheets[name],{header:1,raw:true,defval:null,blankrows:false})}))};}
+async function fileBook(file){const w=XLSX.read(await file.arrayBuffer(),{type:'array'});return {historySchema:4,name:file.name,readAt:new Date().toISOString(),date1904:!!w.Workbook?.WBProps?.date1904,sheets:w.SheetNames.filter(name=>['so thu theo don vi','thu noi dia','lich su chot thang','lich su tong so thu','thue thanh pho dong nai','thue co so 1'].includes(M.norm(name))||M.targetSheet(name)||M.categorySheet(name)||M.cumulativeSheetYear(name)||!w.SheetNames.some(sheet=>M.norm(sheet)==='so thu theo don vi')).map(name=>({name,rows:XLSX.utils.sheet_to_json(w.Sheets[name],{header:1,raw:true,defval:null,blankrows:false})}))};}
 function reportYear(name){
  if(name.startsWith('~$')||!/\.xlsx$/i.test(name))return null;
  const years=[...new Set(name.match(/20\d{2}/g)||[])];
@@ -33,7 +33,7 @@ function folderPeriods(entries){
   const month=entry.date.slice(0,7);
   const live=M.readReport(entry.book);
   for(const [key,record] of M.closingPeriods(entry.book,live)){
-   if(key.slice(0,4)!==String(entry.year)||key>month)continue;
+   if(key>month)continue;
    const prior=closed.get(key);
    if(prior){
     const best=(prior.record.phase||0)>(record.phase||0)?prior.record:record;
@@ -91,10 +91,10 @@ async function scanReports(source,interactive){
   for(const item of files){
    if(item.error){skipped.push(item.name+' ('+item.error+')');continue;}
    const old=previous.find(entry=>entry.book.name===item.name&&entry.revision===item.revision);
-   if(isDriveSource(source)&&old?.book.historySchema===3&&old.revision===item.revision&&old.modified===item.modified&&old.size===item.size){result.push(old);continue;}
+   if(isDriveSource(source)&&old?.book.historySchema===4&&old.revision===item.revision&&old.modified===item.modified&&old.size===item.size){result.push(old);continue;}
    try{
     const file=await item.getFile(),year=reportYear(file.name);
-    if(typeof source!=='string'&&!interactive&&old?.book.historySchema===3&&old.modified===file.lastModified&&old.size===file.size){result.push(old);continue;}
+    if(typeof source!=='string'&&!interactive&&old?.book.historySchema===4&&old.modified===file.lastModified&&old.size===file.size){result.push(old);continue;}
     const book=await fileBook(file);
     if(!book.sheets.some(sheet=>M.norm(sheet.name)==='so thu theo don vi')){skipped.push(file.name);continue;}
     validateReport(book);
@@ -475,7 +475,16 @@ function render(){
  $('global-month').value=key;
  const r=(selection?selection.live:key===current)?live:M.historicalReport(book,live,key,months);
  state.report=r;
- state.targets=r.date.year===live.date.year?M.reportTargets(book,$('report-target-unit').value,r.date.year):null;
+ const targetUnit=$('report-target-unit').value;
+ state.targets=M.reportTargets(book,targetUnit,r.date.year,live.date.year);
+ if(!state.targets&&folder){
+  const sameYear=state.entries.filter(entry=>entry.year===r.date.year)
+   .sort((a,b)=>b.date.localeCompare(a.date)||b.modified-a.modified);
+  for(const entry of sameYear){
+   state.targets=M.reportTargets(entry.book,targetUnit,r.date.year);
+   if(state.targets)break;
+  }
+ }
  const monthTitle=r.historical?'tháng '+key.slice(5)+'/'+year:'tháng hiện tại';
  $('monthly-title').textContent='Tiến độ hoàn thành thu trong '+monthTitle;
  $('monthly-details-title').textContent='Chi tiết tiến độ thu '+monthTitle;

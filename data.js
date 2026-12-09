@@ -20,6 +20,9 @@ function cumulativeSheetYear(name){
  const match=norm(name).match(/^luy ke den thang(?:\s+nam)?\s*[-_()]?\s*(20\d{2})\s*\)?$/);
  return match?Number(match[1]):null;
 }
+function targetSheet(name){
+ return /^chi tieu nam(?: 20\d{2})?$/.test(norm(name));
+}
 function categorySheet(name){
  const n=norm(name).replace(/[,_\-()]/g,' ').replace(/\s+/g,' ').trim();
  return /^(?:so thu )?(?:nd|nha dat|tien su dung dat) (?:xskt|xo so kien thiet|xo so) (?:dnl|doanh nghiep lon)(?: den thang)?(?: nam)?(?: 20\d{2})?$/.test(n);
@@ -204,7 +207,11 @@ function closingPeriods(book,report){
  // Monthly categories are read from the linked workbook only.
  for(const sheet of book.sheets){
   if(!categorySheet(sheet.name))continue;
-  const year=Number(norm(sheet.name).match(/20\d{2}/)?.[0]??report.date.year);
+  const name=norm(sheet.name);
+  const explicitYear=name.match(/20\d{2}/)?.[0];
+  const legacy=name==='so thu nd, xskt, dnl den thang';
+  if(legacy&&book.sheets.some(other=>norm(other.name)==='nd xskt dnl 2026'))continue;
+  const year=Number(explicitYear??(legacy?2026:report.date.year));
   const hi=sheet.rows.findIndex(row=>row.some(cell=>monthHeading(cell)));
   if(hi<0)continue;
   const header=sheet.rows[hi], priorities=new Map();
@@ -266,7 +273,7 @@ function historicalReport(book,live,key,months){
 }
 function targetFactor(sheet,headerRow,annualColumn,unit){
  if(unit!=='auto')return Number(unit);
- if(norm(sheet.name)!=='chi tieu nam')return 1000000;
+ if(!targetSheet(sheet.name))return 1000000;
  const heading=norm(sheet.rows.slice(0,headerRow+1).flat().join(' '));
  if(heading.includes('ty dong'))return 1000000000;
  if(heading.includes('trieu dong'))return 1000000;
@@ -307,9 +314,14 @@ function readTargets(book,multiplier,year,optional=false){
  found={data,total,categoryTargets,source:book.name};break;}
  if(!found&&!optional)throw Error('Cần cột Đơn vị và Dự toán năm / DTPL hoặc DTPL tháng.');return found;
 }
-function reportTargets(book,unit,year){
- if(!book.sheets.some(s=>norm(s.name)==='chi tieu nam'))return null;
- return readTargets({...book,sheets:book.sheets.filter(s=>norm(s.name)==='chi tieu nam')},unit,year,true);
+function reportTargets(book,unit,year,liveYear=year){
+ const named=book.sheets.find(sheet=>norm(sheet.name)==='chi tieu nam '+year);
+ if(named)return readTargets({...book,sheets:[named]},unit,year,true);
+ const legacy=liveYear===year?book.sheets.find(sheet=>norm(sheet.name)==='chi tieu nam'):null;
+ if(!legacy)return null;
+ const header=legacy.rows.findIndex(row=>row.some(value=>norm(value)==='don vi'));
+ const years=legacy.rows.slice(0,header+1).flat().join(' ').match(/\b20\d{2}\b/g)||[];
+ return !years.length||years.includes(String(year))?readTargets({...book,sheets:[legacy]},unit,year,true):null;
 }
 function revenueOverview(report,targets){
  const actual=report.categoryAnnual, budget=targets?.categoryTargets??{};
@@ -347,5 +359,5 @@ function monthlyRows(report,targets,key,basis){
 }
 function enrich(report,targets){return report.rows.map(r=>{const b=targets?.data?.[r.id]||{};return {...r,dtpl:b.dtpl??null,dtplRate:progress(r.annual,b.dtpl)};});}
 function rank(rows,key){const sorted=[...rows].sort((a,b)=>(b[key]??-Infinity)-(a[key]??-Infinity)||a.id-b.id);let previous,position;for(let i=0;i<sorted.length;i++){const value=sorted[i][key];position=value===previous?position:i+1;sorted[i]={...sorted[i],rank:finite(value)?position:null};previous=value;}const valid=sorted.filter(r=>finite(r[key]));const cutoff=valid.length>=4?valid.at(-3)[key]:-Infinity;return sorted.map(r=>({...r,bottom:valid.length>=4&&finite(r[key])&&r[key]<=cutoff}));}
-root.DashboardModel={norm,finite,amount,unitId,categorySheet,cumulativeSheetYear,cumulativeMonths,closingPeriods,historicalReport,readReport,readTargets,reportTargets,revenueOverview,annualDayChange,revenueDayChanges,progress,availableMonths,monthlyRows,enrich,rank};if(typeof module!=='undefined')module.exports=root.DashboardModel;
+root.DashboardModel={norm,finite,amount,unitId,targetSheet,categorySheet,cumulativeSheetYear,cumulativeMonths,closingPeriods,historicalReport,readReport,readTargets,reportTargets,revenueOverview,annualDayChange,revenueDayChanges,progress,availableMonths,monthlyRows,enrich,rank};if(typeof module!=='undefined')module.exports=root.DashboardModel;
 })(typeof window==='undefined'?globalThis:window);
